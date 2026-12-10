@@ -538,30 +538,60 @@ public class MainActivity extends Activity {
                 int okSources = 0;
                 int signedSources = 0;
                 int cachedSources = 0;
-                // 多源并行拉：源多了串行等一圈要好几秒，这里最多同时跑 3 个
+                // 一个源可以带几条镜像地址（同一个文件的不同通道），拉到哪份算哪份，
+                // 合并时按版本号取新的，所以主通道缓存旧了也不会把新版本盖住
+                final int groups = list.size();
+                final boolean[] gOk = new boolean[groups];
+                final boolean[] gSigned = new boolean[groups];
+                final boolean[] gCached = new boolean[groups];
+                final String[] gErr = new String[groups];
+                List<String[]> flat = new ArrayList<>();
+                for (int gi = 0; gi < groups; gi++) {
+                    flat.add(new String[]{list.get(gi), String.valueOf(gi), "0"});
+                    for (String m : IndexStore.mirrorsFor(list.get(gi))) {
+                        flat.add(new String[]{m, String.valueOf(gi), "1"});
+                    }
+                }
+                // 并行拉：源多了串行等一圈要好几秒，这里最多同时跑 3 路
                 java.util.concurrent.ExecutorService pool =
                         java.util.concurrent.Executors.newFixedThreadPool(3);
-                List<java.util.concurrent.Future<SourceResult>> jobs = new ArrayList<>();
-                for (final String b : list) jobs.add(pool.submit(() -> fetchSource(b)));
+                List<java.util.concurrent.Future<Object[]>> jobs = new ArrayList<>();
+                for (final String[] f : flat) {
+                    jobs.add(pool.submit(() -> new Object[]{
+                            Integer.valueOf(f[1]), f[2], fetchSource(f[0])}));
+                }
                 pool.shutdown();
-                for (java.util.concurrent.Future<SourceResult> job : jobs) {
-                    SourceResult r;
+                for (java.util.concurrent.Future<Object[]> job : jobs) {
+                    Object[] got;
                     try {
-                        r = job.get();
+                        got = job.get();
                     } catch (Exception ex) {
                         continue;
                     }
-                    if (r.err != null) {
-                        if (errs.length() > 0) errs.append(" | ");
-                        errs.append(r.err);
+                    int gi = (Integer) got[0];
+                    boolean mirror = "1".equals(got[1]);
+                    SourceResult r = (SourceResult) got[2];
+                    if (!r.ok) {
+                        // 镜像失败不打扰用户：主地址通了就当它不存在
+                        if (!mirror && gErr[gi] == null) gErr[gi] = r.err;
+                        continue;
                     }
-                    if (!r.ok) continue;
-                    okSources++;
-                    if (r.signed) signedSources++;
-                    if (r.cached) cachedSources++;
+                    gOk[gi] = true;
+                    if (r.signed) gSigned[gi] = true;
+                    if (r.cached) gCached[gi] = true;
                     for (Entry e : r.entries) {
                         Entry old = merged.get(e.pkg);
                         if (old == null || e.versionCode > old.versionCode) merged.put(e.pkg, e);
+                    }
+                }
+                for (int gi = 0; gi < groups; gi++) {
+                    if (gOk[gi]) {
+                        okSources++;
+                        if (gSigned[gi]) signedSources++;
+                        if (gCached[gi]) cachedSources++;
+                    } else if (gErr[gi] != null) {
+                        if (errs.length() > 0) errs.append(" | ");
+                        errs.append(gErr[gi]);
                     }
                 }
 
@@ -636,7 +666,7 @@ public class MainActivity extends Activity {
         byte[] raw = null;
         for (String u : candidates) {
             try {
-                raw = IndexStore.http(u);
+                raw = IndexStore.http(IndexStore.noCache(u));
                 IndexStore.writeCache(this, u, raw);
                 break;
             } catch (Exception ex) {

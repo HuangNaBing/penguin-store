@@ -6,8 +6,8 @@ android {
         applicationId 'io.gitee.jesse205.store'
         minSdk 24
         targetSdk 34
-        versionCode 42
-        versionName '3.12'
+        versionCode 45
+        versionName '3.15'
     }
     signingConfigs {
         release {

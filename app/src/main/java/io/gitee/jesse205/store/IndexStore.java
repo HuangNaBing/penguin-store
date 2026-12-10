@@ -55,6 +55,37 @@ final class IndexStore {
         }
     }
 
+    /**
+     * 同一个索引文件的备用通道。jsDelivr 的 @main 有时缓存十几分钟不刷新，
+     * 直连 raw 的代理通道刚拉最新，两边都试、按版本号取新的最省心。
+     */
+    static final String[][] MIRRORS = {
+            {"https://cdn.jsdelivr.net/gh/HuangNaBing/penguin-store@main/docs/index.json",
+                    "https://gh-proxy.com/https://raw.githubusercontent.com/HuangNaBing/penguin-store/main/docs/index.json"},
+            {"https://raw.githubusercontent.com/HuangNaBing/penguin-store/main/docs/index.json",
+                    "https://gh-proxy.com/https://raw.githubusercontent.com/HuangNaBing/penguin-store/main/docs/index.json"},
+    };
+
+    /** 索引地址带个时间戳参数：代理和 CDN 都会按完整地址缓存，换个参数就是新资源，免得拿到旧索引。 */
+    static String noCache(String url) {
+        String u = url;
+        String sep = u.indexOf('?') >= 0 ? "&" : "?";
+        return u + sep + "t=" + (System.currentTimeMillis() / 60000L);
+    }
+
+    /** 给一个源地址找出配套的镜像地址；没有就返回空表。 */
+    static List<String> mirrorsFor(String url) {
+        List<String> out = new ArrayList<>();
+        String u = normalize(url);
+        for (String[] pair : MIRRORS) {
+            if (normalize(pair[0]).equals(u)) {
+                String m = normalize(pair[1]);
+                if (!m.equals(u) && !out.contains(m)) out.add(m);
+            }
+        }
+        return out;
+    }
+
     /** 地址去掉结尾斜杠；顺手把主机名当默认名称。 */
     static String normalize(String url) {
         String u = url == null ? "" : url.trim();

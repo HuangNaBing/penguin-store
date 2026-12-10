@@ -414,7 +414,8 @@ public class DetailActivity extends Activity {
             bg.setColor(cAccent);
             action.setTextColor(0xFFFFFFFF);
             String sizeText = patchSize > 0 ? UiKit.humanSize(patchSize) : UiKit.humanSize(e.size);
-            // 已经是最新版时别说"更新"，那是骗点击
+            // 已经是最新版时别说"更新"，那是骗点击；本机版本比索引新（索引还没跟上）
+            // 也按"重新安装"处理，降级要用户去版本历史里自己点
             String verb = e.installedVersionCode < 0 ? "安装"
                     : (e.installedVersionCode < e.versionCode ? "更新" : "重新安装");
             action.setText(verb + " · " + sizeText);
@@ -449,15 +450,7 @@ public class DetailActivity extends Activity {
             secRow.addView(openBtn, new LinearLayout.LayoutParams(0, dp(42), 1f));
 
             TextView delBtn = secondary("卸载");
-            delBtn.setOnClickListener(v -> {
-                try {
-                    startActivity(new android.content.Intent(android.content.Intent.ACTION_DELETE,
-                            android.net.Uri.parse("package:" + e.pkg)));
-                } catch (Exception ex) {
-                    toast("无法调起卸载：" + ex.getMessage());
-                }
-                finish();
-            });
+            delBtn.setOnClickListener(v -> doUninstall(e.pkg));
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(0, dp(42), 1f);
             dlp.leftMargin = dp(8);
             secRow.addView(delBtn, dlp);
@@ -625,6 +618,64 @@ public class DetailActivity extends Activity {
                         android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP));
                 canvas.drawRoundRect(r, rad, rad, img);
             }
+        }
+    }
+
+    /** 卸载：ACTION_DELETE → ACTION_UNINSTALL_PACKAGE → 应用详情页，一路兜底，失败要说话。 */
+    private void doUninstall(String pkg) {
+        android.net.Uri uri = android.net.Uri.parse("package:" + pkg);
+
+        android.content.Intent del = new android.content.Intent(
+                android.content.Intent.ACTION_DELETE, uri);
+        del.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (tryStart(del)) return;
+
+        android.content.Intent legacy = new android.content.Intent(
+                android.content.Intent.ACTION_UNINSTALL_PACKAGE, uri);
+        legacy.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (tryStart(legacy)) return;
+
+        android.content.Intent detail = new android.content.Intent(
+                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri);
+        detail.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (tryStart(detail)) {
+            toast("系统没有卸载界面，已跳到应用详情页");
+            return;
+        }
+        toast("无法调起卸载：系统没有可用的卸载入口");
+    }
+
+    private boolean tryStart(android.content.Intent it) {
+        try {
+            if (getPackageManager().resolveActivity(it, 0) == null) return false;
+            startActivity(it);
+            return true;
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    /** 从系统界面回来（装完/卸完）重新读一遍本机版本，状态不对就整页重建。 */
+    @Override
+    protected void onResume() {
+        super.onResume();
+        Entry e = current;
+        if (e == null) return;
+        int now = -1;
+        String nowName = null;
+        try {
+            android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(e.pkg, 0);
+            now = pi.versionCode;
+            nowName = pi.versionName;
+        } catch (Exception ignored) {
+        }
+        if (now == e.installedVersionCode) return;
+        e.installedVersionCode = now;
+        e.installedVersionName = nowName;
+        e.installedSigner = null;
+        try {
+            recreate();
+        } catch (Exception ignored) {
         }
     }
 
