@@ -2,6 +2,9 @@ name: unpack
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - "unpack-trigger.txt"
 
 permissions:
   contents: write
@@ -11,18 +14,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: 解包 penguin-store-src.zip
+
+      - name: 读取触发文件里的地址
+        id: src
         run: |
-          if [ ! -f penguin-store-src.zip ]; then
-            echo "根目录没有 penguin-store-src.zip"
-            exit 1
+          if [ ! -f unpack-trigger.txt ]; then
+            echo "没有触发文件，直接结束"
+            echo "run=no" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-          unzip -o penguin-store-src.zip -d .
-          rm -f penguin-store-src.zip
+          url=$(grep -oE 'https?://[^[:space:]]+' unpack-trigger.txt | head -1)
+          echo "取到地址：$url"
+          echo "run=yes" >> "$GITHUB_OUTPUT"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: 下载并解包
+        if: steps.src.outputs.run == 'yes'
+        run: |
+          curl -L --fail --retry 3 -o /tmp/src.zip "${{ steps.src.outputs.url }}"
+          unzip -o /tmp/src.zip -d . | tail -5
+          rm -f unpack-trigger.txt penguin-store-src.zip
+
       - name: 提交源码树
+        if: steps.src.outputs.run == 'yes'
         run: |
           git config user.name "unpack-bot"
           git config user.email "unpack-bot@users.noreply.github.com"
           git add -A
-          git commit -m "chore: 解包源码树（保留 docs/index.json 不动） [skip ci]" || echo "没有变更"
+          git commit -m "chore: 解包源码树（docs/index.json 与 workflow 保留） [skip ci]" || echo "没有变更"
           git push
