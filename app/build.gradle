@@ -1,0 +1,34 @@
+plugins { id 'com.android.application' version '8.5.1' }
+android {
+    namespace 'io.gitee.jesse205.store'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'io.gitee.jesse205.store'
+        minSdk 24
+        targetSdk 34
+        versionCode 42
+        versionName '3.12'
+    }
+    signingConfigs {
+        release {
+            def kp = rootProject.file('keystore.properties')
+            if (kp.exists()) {
+                def props = new Properties()
+                kp.withInputStream { props.load(it) }
+                storeFile file(props['storeFile'])
+                storePassword props['storePassword']
+                keyAlias props['keyAlias']
+                keyPassword props['keyPassword']
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.release
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}

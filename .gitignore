@@ -1,0 +1,14 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+.DS_Store
+keystore.properties
+tools/__pycache__/
+*.pyc
+apks/
+out/
+index.json
+keys/index.key
